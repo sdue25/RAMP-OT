@@ -349,6 +349,80 @@ def print_report(main, prof, sens, paired):
     print("Win rate mismatched:", sens["win_rate_mismatched"])
 
 
+# ----------------------------------------------------------------------------
+# Near-optimal reference (integer linear program)
+# ----------------------------------------------------------------------------
+def optimal_schedule(P, K, R, budget, time_limit=60, gap=0.001):
+    """Minimise risk-years exactly (up to MIP gap) under the same budget/eligibility.
+    x[i, j] = 1 if asset i is migrated in YEARS[j]. Each asset at most once."""
+    from scipy.optimize import milp, LinearConstraint, Bounds
+    from scipy.sparse import lil_matrix
+    n, T = len(K), len(YEARS)
+    # risk-years = sum_i R_i * (index of migration year, or T if never)
+    # => maximise sum_i,j R_i * (T - j) * x_ij
+    c = np.zeros(n * T)
+    ub = np.zeros(n * T)
+    for i in range(n):
+        for j in range(T):
+            c[i * T + j] = -R[i] * (T - j)
+            ub[i * T + j] = 1.0 if P["elig"][i, j] else 0.0
+    A_once = lil_matrix((n, n * T))
+    for i in range(n):
+        for j in range(T):
+            A_once[i, i * T + j] = 1
+    A_bud = lil_matrix((T, n * T))
+    for j in range(T):
+        for i in range(n):
+            A_bud[j, i * T + j] = K[i]
+    cons = [LinearConstraint(A_once.tocsr(), -np.inf, 1.0),
+            LinearConstraint(A_bud.tocsr(), -np.inf, budget)]
+    res = milp(c, constraints=cons, integrality=np.ones(n * T),
+               bounds=Bounds(np.zeros(n * T), ub),
+               options={"time_limit": time_limit, "mip_rel_gap": gap})
+    mig = np.full(n, np.inf)
+    if res.x is not None:
+        x = res.x.reshape(n, T)
+        for i in range(n):
+            j = int(np.argmax(x[i]))
+            if x[i, j] > 0.5:
+                mig[i] = YEARS[j]
+    return mig, res.status
+
+
+def optimal_experiment(plants, n_plants=10):
+    rows = []
+    for s in range(min(n_plants, len(plants))):
+        P = plants[s]
+        K, R, b = cost(P, U_DEFAULT), risk(P, W_DEFAULT), yearly_budget(P)
+        rng = np.random.default_rng(1000 + s)
+        ramp = metrics(P, simulate(P, K, priority_scores(P, "RAMP-OT", W_DEFAULT, U_DEFAULT, rng), b), R)["risk_years"]
+        risk_only = metrics(P, simulate(P, K, priority_scores(P, "Risk-only", W_DEFAULT, U_DEFAULT, rng), b), R)["risk_years"]
+        mig, status = optimal_schedule(P, K, R, b)
+        opt = metrics(P, mig, R)["risk_years"]
+        rows.append([s, ramp, risk_only, opt, status])
+        print(f"plant {s}: RAMP-OT {ramp:.4f} | risk-only {risk_only:.4f} | ILP {opt:.4f} | status {status}")
+    return rows
+
+
+def save_optimal(rows):
+    with open(f"{OUT}/results_optimal.csv", "w", newline="") as f:
+        wr = csv.writer(f)
+        wr.writerow(["plant", "ramp_ot", "risk_only", "ilp_optimal", "ilp_status"])
+        wr.writerows([[r[0], round(r[1], 5), round(r[2], 5), round(r[3], 5), r[4]] for r in rows])
+    ramp = np.array([r[1] for r in rows]); ro = np.array([r[2] for r in rows]); opt = np.array([r[3] for r in rows])
+    gap_ramp = (ramp - opt) / opt * 100
+    gap_ro = (ro - opt) / opt * 100
+    summary = {"n_plants": len(rows),
+               "mean_gap_ramp_vs_optimal_pct": float(gap_ramp.mean()),
+               "max_gap_ramp_vs_optimal_pct": float(gap_ramp.max()),
+               "mean_gap_riskonly_vs_optimal_pct": float(gap_ro.mean()),
+               "all_status_optimal": bool(all(r[4] == 0 for r in rows))}
+    with open(f"{OUT}/results_optimal.json", "w") as f:
+        json.dump(summary, f, indent=2)
+    print("\n=== NEAR-OPTIMAL REFERENCE (ILP) ===")
+    print(summary)
+
+
 if __name__ == "__main__":
     plants = [generate_plant(s) for s in range(N_PLANTS)]
     print("assets per plant:", len(plants[0]["V"]))
@@ -357,4 +431,5 @@ if __name__ == "__main__":
     sens = sensitivity_experiment(plants)
     paired = make_outputs(plants, main, prof, sens)
     print_report(main, prof, sens, paired)
+    save_optimal(optimal_experiment(plants, N_PLANTS))
     print("\nFiles written to ./%s" % OUT)
