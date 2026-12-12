@@ -1,0 +1,7 @@
+{
+  "n_plants": 30,
+  "mean_gap_ramp_vs_optimal_pct": 1.159734422165825,
+  "max_gap_ramp_vs_optimal_pct": 1.9812914703366677,
+  "mean_gap_riskonly_vs_optimal_pct": 3.33604390062618,
+  "all_status_optimal": true
+}
