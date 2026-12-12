@@ -1,0 +1,23 @@
+{
+  "tau_mean": 0.8942910552763819,
+  "tau_min": 0.6068341708542713,
+  "top20_overlap_mean": 0.8382000000000001,
+  "win_rate_matched": {
+    "Risk-only": 1.0,
+    "Cheapest-first": 1.0,
+    "Criticality-first": 1.0,
+    "Random": 1.0
+  },
+  "win_rate_mismatched": {
+    "Risk-only": 0.936,
+    "Cheapest-first": 1.0,
+    "Criticality-first": 1.0,
+    "Random": 1.0
+  },
+  "paired_win_rate_across_plants_default": {
+    "Risk-only": 1.0,
+    "Cheapest-first": 1.0,
+    "Criticality-first": 1.0,
+    "Random": 1.0
+  }
+}
